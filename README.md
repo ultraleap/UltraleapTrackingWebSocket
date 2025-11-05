@@ -44,7 +44,7 @@ Pull the content of this repository and use CMake to build the solution:
 ```bash
 # Pull repository
 git clone https://github.com/ultraleap/UltraleapTrackingWebSocket.git
-cd ultraleap-tracking-websocket
+cd UltraleapTrackingWebSocket
 
 # Prepare build
 mkdir build
