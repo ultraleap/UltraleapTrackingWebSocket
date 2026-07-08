@@ -8,32 +8,30 @@
 
 #include <vector>
 
-int leapFrameToJSON(const LEAP_TRACKING_EVENT *frame, LEAP_HAND *hands,
-                    char *buf) {
-  const char *payload =
-      "{"
-      "\"currentFrameRate\": %f,"
-      "\"devices\": [],"
-      "\"id\": %" PRId64
-      ","
-      "\"timestamp\": %" PRId64
-      ","
-      "\"hands\": %s,"
-      "\"pointables\": %s"
-      "}";
+namespace {
 
-  std::vector<char> handBuf(LEAP_HANDS_MAX_SIZE);
-  std::vector<char> pointablesBuf(LEAP_POINTABLES_MAX_SIZE);
+constexpr size_t LEAP_FINGER_MAX_SIZE = 1024;
+constexpr size_t LEAP_HAND_POINTABLES_MAX_SIZE = 5 * LEAP_FINGER_MAX_SIZE;
+constexpr size_t LEAP_POINTABLES_MAX_SIZE = 2 * LEAP_HAND_POINTABLES_MAX_SIZE;
 
-  leapHandsToJSON(handBuf.data(), frame->pHands, frame->nHands);
-  leapHandsToPointablesJSON(pointablesBuf.data(), frame->pHands, frame->nHands);
+constexpr size_t LEAP_HAND_MAX_SIZE = 1024;
+constexpr size_t LEAP_HANDS_MAX_SIZE = 2 * LEAP_HAND_MAX_SIZE;
 
-  int len = snprintf(buf, LEAP_FRAME_MAX_SIZE, payload, frame->framerate,
-                     frame->tracking_frame_id, frame->info.timestamp,
-                     handBuf.data(), pointablesBuf.data());
+constexpr size_t JSON_LIST_FORMAT_SIZE = 8;
 
-  return len;
-}
+int createJSONListFormat(char *buf, int count);
+int leapHandToJSON(char *buf, LEAP_HAND hand);
+int leapHandsToJSON(char *buf, LEAP_HAND *hands, int count);
+int leapHandToPointablesJSON(char *buf, LEAP_HAND hand);
+int leapHandsToPointablesJSON(char *buf, LEAP_HAND *hands, int count);
+int leapFingerToPointableJSON(char *buf, LEAP_DIGIT finger, uint32_t handId, int type);
+
+std::array<float, 9> quaternionToMatrix(const std::array<float, 4> &quaternion);
+std::array<float, 9> getBoneBasis(LEAP_VECTOR prevJoint, LEAP_QUATERNION rotation);
+std::array<float, 3> getFingerDirection(LEAP_BONE tip, LEAP_BONE base);
+float getLeapQuaternionMagnitudeSquared(LEAP_QUATERNION quaternion);
+float getMagnitude(const std::array<float, 3> &vector);
+float getAvgPointableWidth(LEAP_DIGIT finger);
 
 int leapHandsToJSON(char *buf, LEAP_HAND *hands, int count) {
   std::vector<char> payload(JSON_LIST_FORMAT_SIZE);
@@ -67,31 +65,7 @@ int leapHandsToJSON(char *buf, LEAP_HAND *hands, int count) {
 }
 
 int leapHandToJSON(char *buf, LEAP_HAND hand) {
-  const char *payload =
-      "{"
-      "\"armBasis\": ["
-      "[%f,%f,%f],"
-      "[%f,%f,%f],"
-      "[%f,%f,%f]"
-      "],"
-      "\"armWidth\": %f,"
-      "\"confidence\": %f,"
-      "\"direction\": [%f,%f,%f],"
-      "\"elbow\": [%f,%f,%f],"
-      "\"grabAngle\": %f,"
-      "\"grabStrength\": %f,"
-      "\"id\": %" PRIu32
-      ","
-      "\"palmNormal\": [%f,%f,%f],"
-      "\"palmPosition\": [%f,%f,%f],"
-      "\"palmVelocity\": [%f,%f,%f],"
-      "\"palmWidth\": %f,"
-      "\"pinchDistance\": %f,"
-      "\"pinchStrength\": %f,"
-      "\"timeVisible\": %f,"
-      "\"type\": %s,"
-      "\"wrist\": [%f,%f,%f]"
-      "}";
+  const char *payload = R"({"armBasis": [[%f,%f,%f],[%f,%f,%f],[%f,%f,%f]],"armWidth": %f,"confidence": %f,"direction": [%f,%f,%f],"elbow": [%f,%f,%f],"grabAngle": %f,"grabStrength": %f,"id": %)" PRIu32 R"(,"palmNormal": [%f,%f,%f],"palmPosition": [%f,%f,%f],"palmVelocity": [%f,%f,%f],"palmWidth": %f,"pinchDistance": %f,"pinchStrength": %f,"timeVisible": %f,"type": %s,"wrist": [%f,%f,%f]})";
 
   std::array<float, 9> mat =
       getBoneBasis(hand.arm.prev_joint, hand.arm.rotation);
@@ -136,46 +110,7 @@ int leapHandToPointablesJSON(char *buf, LEAP_HAND hand) {
 
 int leapFingerToPointableJSON(char *buf, LEAP_DIGIT finger, uint32_t handId,
                               int type) {
-  const char *payload =
-      "{"
-      "\"bases\": ["
-      "["
-      "[%f,%f,%f],"
-      "[%f,%f,%f],"
-      "[%f,%f,%f]"
-      "],"
-      "["
-      "[%f,%f,%f],"
-      "[%f,%f,%f],"
-      "[%f,%f,%f]"
-      "],"
-      "["
-      "[%f,%f,%f],"
-      "[%f,%f,%f],"
-      "[%f,%f,%f]"
-      "],"
-      "["
-      "[%f,%f,%f],"
-      "[%f,%f,%f],"
-      "[%f,%f,%f]"
-      "]"
-      "],"
-      "\"btipPosition\": [%f,%f,%f],"
-      "\"carpPosition\": [%f,%f,%f],"
-      "\"dipPosition\": [%f,%f,%f],"
-      "\"mcpPosition\": [%f,%f,%f],"
-      "\"pipPosition\": [%f,%f,%f],"
-      "\"tipPosition\": [%f,%f,%f],"
-      "\"direction\": [%f,%f,%f],"
-      "\"extended\": %s,"
-      "\"handId\": %" PRIu32
-      ","
-      "\"id\": %" PRId32
-      ","
-      "\"length\": %f,"
-      "\"type\": %d,"
-      "\"width\": %f"
-      "}";
+  const char *payload = R"({"bases": [[[%f,%f,%f],[%f,%f,%f],[%f,%f,%f]],[[%f,%f,%f],[%f,%f,%f],[%f,%f,%f]],[[%f,%f,%f],[%f,%f,%f],[%f,%f,%f]],[[%f,%f,%f],[%f,%f,%f],[%f,%f,%f]]],"btipPosition": [%f,%f,%f],"carpPosition": [%f,%f,%f],"dipPosition": [%f,%f,%f],"mcpPosition": [%f,%f,%f],"pipPosition": [%f,%f,%f],"tipPosition": [%f,%f,%f],"direction": [%f,%f,%f],"extended": %s,"handId": %)" PRIu32 R"(,"id": %)" PRId32 R"(,"length": %f,"type": %d,"width": %f})";
 
   std::array<float, 9> mcpMat =
       getBoneBasis(finger.metacarpal.prev_joint, finger.metacarpal.rotation);
@@ -258,10 +193,7 @@ int leapHandsToPointablesJSON(char *buf, LEAP_HAND *hands, int count) {
 }
 
 int createJSONListFormat(char *buf, int count) {
-  const char *payload =
-      "["
-      "%s"
-      "]";
+  const char *payload = R"([%s])";
 
   int length = 4;
 
@@ -282,53 +214,7 @@ int createJSONListFormat(char *buf, int count) {
   return length;
 }
 
-// Source: https://www.flipcode.com/documents/matrfaq.html#Q54
-std::array<float, 9> quaternionToMatrix(
-    const std::array<float, 4> &quaternion) {
-  std::array<float, 9> mat;
-
-  float X = quaternion[0];
-  float Y = quaternion[1];
-  float Z = quaternion[2];
-  float W = quaternion[3];
-
-  float xx = X * X;
-  float xy = X * Y;
-  float xz = X * Z;
-  float xw = X * W;
-
-  float yy = Y * Y;
-  float yz = Y * Z;
-  float yw = Y * W;
-
-  float zz = Z * Z;
-  float zw = Z * W;
-
-  mat[0] = 1.0f - 2.0f * (yy + zz);
-  mat[1] = 2.0f * (xy - zw);
-  mat[2] = 2.0f * (xz + yw);
-
-  mat[3] = 2.0f * (xy + zw);
-  mat[4] = 1.0f - 2.0f * (xx + zz);
-  mat[5] = 2.0f * (yz - xw);
-
-  mat[6] = 2.0f * (xz - yw);
-  mat[7] = 2.0f * (yz + xw);
-  mat[8] = 1.0f - 2.0f * (xx + yy);
-
-  return mat;
-}
-
-std::array<float, 9> leapQuaternionToMatrix(LEAP_QUATERNION quaternion) {
-  std::array<float, 4> quat = {quaternion.x, quaternion.y, quaternion.z,
-                               quaternion.w};
-
-  return quaternionToMatrix(quat);
-}
-
-// Inspired by
-// https://github.com/ultraleap/UnityPlugin/blob/5323ddaa13c23bb8ceba7815b0786c195e922cc2/Packages/Tracking/Core/Runtime/Plugins/LeapCSharp/LeapTransform.cs#L233
-std::array<float, 9> getBoneBasis(LEAP_VECTOR prevJoint,
+std::array<float, 9> getBoneBasis(LEAP_VECTOR /*prevJoint*/,
                                   LEAP_QUATERNION rotation) {
   float d = getLeapQuaternionMagnitudeSquared(rotation);
   float s = 2.0f / d;
@@ -337,49 +223,30 @@ std::array<float, 9> getBoneBasis(LEAP_VECTOR prevJoint,
   float xx = rotation.x * xs, xy = rotation.x * ys, xz = rotation.x * zs;
   float yy = rotation.y * ys, yz = rotation.y * zs, zz = rotation.z * zs;
 
-  std::array<float, 9> mat;
-  mat[0] = 1.0f - (yy + zz);
-  mat[1] = xy + wz;
-  mat[2] = xz - wy;
-
-  mat[3] = xy - wz;
-  mat[4] = 1.0f - (xx + zz);
-  mat[5] = yz + wx;
-
-  mat[6] = xz + wy;
-  mat[7] = yz - wx;
-  mat[8] = 1.0f - (xx + yy);
-
-  return mat;
+  return {
+    1.0f - (yy + zz),
+    xy + wz,
+    xz - wy,
+    xy - wz,
+    1.0f - (xx + zz),
+    yz + wx,
+    xz + wy,
+    yz - wx,
+    1.0f - (xx + yy)
+  };
 }
 
-// Inspired by
-// https://github.com/ultraleap/UnityPlugin/blob/5323ddaa13c23bb8ceba7815b0786c195e922cc2/Packages/Tracking/Core/Runtime/Plugins/LeapCSharp/LeapQuaternion.cs#L116
 float getLeapQuaternionMagnitudeSquared(LEAP_QUATERNION quaternion) {
   return quaternion.x * quaternion.x + quaternion.y * quaternion.y +
          quaternion.z * quaternion.z + quaternion.w * quaternion.w;
 }
 
-std::array<float, 3> getBoneDirection(LEAP_BONE bone) {
-  std::array<float, 3> direction;
-  direction[0] = bone.next_joint.x - bone.prev_joint.x;
-  direction[1] = bone.next_joint.y - bone.prev_joint.y;
-  direction[2] = bone.next_joint.z - bone.prev_joint.z;
-
-  float magnitude = getMagnitude(direction);
-  direction[0] /= magnitude;
-  direction[1] /= magnitude;
-  direction[2] /= magnitude;
-
-  return direction;
-}
-
 std::array<float, 3> getFingerDirection(LEAP_BONE tip, LEAP_BONE base) {
-  std::array<float, 3> direction;
-
-  direction[0] = tip.next_joint.x - base.prev_joint.x;
-  direction[1] = tip.next_joint.y - base.prev_joint.y;
-  direction[2] = tip.next_joint.z - base.prev_joint.z;
+  std::array<float, 3> direction = {
+    tip.next_joint.x - base.prev_joint.x,
+    tip.next_joint.y - base.prev_joint.y,
+    tip.next_joint.z - base.prev_joint.z
+  };
 
   float magnitude = getMagnitude(direction);
   direction[0] /= magnitude;
@@ -393,18 +260,30 @@ float getMagnitude(const std::array<float, 3> &vector) {
   return sqrt(pow(vector[0], 2) + pow(vector[1], 2) + pow(vector[2], 2));
 }
 
-int setBit(int data, int row) { return data |= 1 << row; }
-
-int clearBit(int data, int row) { return data &= ~(1 << row); }
-
-bool isBitSet(int data, int row) { return ((data >> row) & 1) == 1; }
-
 float getAvgPointableWidth(LEAP_DIGIT finger) {
   return finger.metacarpal.width + finger.proximal.width +
          finger.intermediate.width + finger.distal.width / 4.0;
 }
 
-const char *ultraleapResultToCharArray(eLeapRS result) {
+} // namespace
+
+int leapFrameToJSON(const LEAP_TRACKING_EVENT *frame, char *buf) {
+  const char *payload = R"({"currentFrameRate": %f,"devices": [],"id": %)" PRId64 R"(,"timestamp": %)" PRId64 R"(,"hands": %s,"pointables": %s})";
+
+  std::vector<char> handBuf(LEAP_HANDS_MAX_SIZE);
+  std::vector<char> pointablesBuf(LEAP_POINTABLES_MAX_SIZE);
+
+  leapHandsToJSON(handBuf.data(), frame->pHands, frame->nHands);
+  leapHandsToPointablesJSON(pointablesBuf.data(), frame->pHands, frame->nHands);
+
+  int len = snprintf(buf, LEAP_FRAME_MAX_SIZE, payload, frame->framerate,
+                     frame->tracking_frame_id, frame->info.timestamp,
+                     handBuf.data(), pointablesBuf.data());
+
+  return len;
+}
+
+const char *leapResultToString(eLeapRS result) {
   switch (result) {
     case eLeapRS_Success:
       return "Success";

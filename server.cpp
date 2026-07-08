@@ -1,28 +1,20 @@
 #include "server.h"
 
-#include <inttypes.h>
+#include <LeapC.h>
 #include <libwebsockets.h>
 #include <pthread.h>
-#include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#include <vector>
-
-#include "utils.h"
-
-//--------------------| SERVER STATE
 
 namespace {
 
 volatile int keep_running = 1;
 
 //--------------------| HAND TRACKING
-
-LEAP_CONNECTION connectionHandle = NULL;
-LEAP_TRACKING_EVENT frame = {0};
+LEAP_CONNECTION connectionHandle = nullptr;
+LEAP_TRACKING_EVENT frame = {};
 LEAP_TRACKING_EVENT *currentFrame = &frame;
 std::vector<LEAP_HAND> hands;
 
@@ -31,6 +23,12 @@ pthread_mutex_t ultraleap_lock;
 volatile bool ultraleap_thread_running = false;
 
 uint64_t previousEventID = 0;
+
+enum FLAGS { NEW, FOCUSED, BACKGROUND };
+
+int setBit(int data, int row) { return data | (1 << row); }
+int clearBit(int data, int row) { return data & ~(1 << row); }
+bool isBitSet(int data, int row) { return ((data >> row) & 1) == 1; }
 
 void handleTrackingEvent(const LEAP_TRACKING_EVENT *event) {
   pthread_mutex_lock(&ultraleap_lock);
@@ -49,7 +47,7 @@ void handleTrackingEvent(const LEAP_TRACKING_EVENT *event) {
   }
 
   if (hands.empty()) {
-    currentFrame->pHands = NULL;
+    currentFrame->pHands = nullptr;
   } else {
     currentFrame->pHands = hands.data();
   }
@@ -57,16 +55,14 @@ void handleTrackingEvent(const LEAP_TRACKING_EVENT *event) {
   pthread_mutex_unlock(&ultraleap_lock);
 }
 
-void *serviceMessageLoop(void *vargp) {
-  LEAP_CONNECTION_MESSAGE msg;
-  eLeapRS result;
-
+void *serviceMessageLoop(void * /*vargp*/) {
   ultraleap_thread_running = true;
   while (ultraleap_thread_running) {
-    result = LeapPollConnection(connectionHandle, 1000, &msg);
+    LEAP_CONNECTION_MESSAGE msg;
+    eLeapRS result = LeapPollConnection(connectionHandle, 1000, &msg);
 
     if (result != eLeapRS_Success && result != eLeapRS_Timeout) {
-      printf("%s\n", ultraleapResultToCharArray(result));
+      printf("%s\n", leapResultToString(result));
     }
 
     if (!ultraleap_thread_running) {
@@ -85,15 +81,15 @@ void *serviceMessageLoop(void *vargp) {
     }
   }
 
-  return NULL;
+  return nullptr;
 }
 
-void *allocate(uint32_t size, eLeapAllocatorType typeHint, void *state) {
+void *allocate(uint32_t size, eLeapAllocatorType /*typeHint*/, void * /*state*/) {
   void *ptr = malloc(size);
   return ptr;
 }
 
-void deallocate(void *ptr, void *state) {
+void deallocate(void *ptr, void * /*state*/) {
   if (!ptr) return;
   free(ptr);
 }
@@ -194,8 +190,8 @@ int callback_websocket(struct lws *wsi, enum lws_callback_reasons reason,
       // Lock access to data (we'll read it)
       pthread_mutex_lock(&ultraleap_lock);
 
-      if (currentFrame == NULL ||
-          currentFrame->tracking_frame_id == previousEventID) {
+      if (currentFrame == nullptr ||
+          static_cast<uint64_t>(currentFrame->tracking_frame_id) == previousEventID) {
         // Unlock access to data
         pthread_mutex_unlock(&ultraleap_lock);
 
@@ -213,9 +209,8 @@ int callback_websocket(struct lws *wsi, enum lws_callback_reasons reason,
                                      LWS_SEND_BUFFER_POST_PADDING);
 
       // Fill data
-      int len =
-          leapFrameToJSON(currentFrame, hands.empty() ? NULL : hands.data(),
-                          (char *)&buf[LWS_SEND_BUFFER_PRE_PADDING]);
+      int len = leapFrameToJSON(currentFrame,
+                                (char *)&buf[LWS_SEND_BUFFER_PRE_PADDING]);
 
       // Unlock access to data
       pthread_mutex_unlock(&ultraleap_lock);
@@ -236,10 +231,8 @@ int callback_websocket(struct lws *wsi, enum lws_callback_reasons reason,
 }
 
 struct lws_protocols protocols[] = {
-    {"v6.json", callback_websocket, 1 * sizeof(int)},
-    {
-        NULL, NULL, 0 /* End of list */
-    }};
+    {"v6.json", callback_websocket, 1 * sizeof(int), 0, 0, nullptr, 0},
+    {nullptr, nullptr, 0, 0, 0, nullptr, 0}};
 
 }  // namespace
 
@@ -247,41 +240,42 @@ void stop_server() { keep_running = 0; }
 
 //--------------------| MAIN PROGRAM
 
-int run_server(void) {
-  eLeapRS result = LeapCreateConnection(NULL, &connectionHandle);
+int start_server(void) {
+  eLeapRS result = LeapCreateConnection(nullptr, &connectionHandle);
   if (result == eLeapRS_Success) {
     result = LeapOpenConnection(connectionHandle);
     if (result == eLeapRS_Success) {
       {
-        LEAP_ALLOCATOR allocator = {allocate, deallocate, NULL};
+        LEAP_ALLOCATOR allocator = {allocate, deallocate, nullptr};
         LeapSetAllocator(connectionHandle, &allocator);
       }
 
       // Create the message poll thread and the data mutex
-      pthread_mutex_init(&ultraleap_lock, NULL);
-      pthread_create(&ultraleap_thread, NULL, serviceMessageLoop, NULL);
+      pthread_mutex_init(&ultraleap_lock, nullptr);
+      pthread_create(&ultraleap_thread, nullptr, serviceMessageLoop, nullptr);
     } else {
       printf("LeapOpenConnection failed with: %s\n",
-             ultraleapResultToCharArray(result));
+             leapResultToString(result));
     }
   } else {
     printf("LeapCreateConnection failed with: %s\n",
-           ultraleapResultToCharArray(result));
+           leapResultToString(result));
   }
 
   // server url will be http://localhost:6437
   int port = 6437;
-  struct lws_context *context;
-  struct lws_context_creation_info context_info;
-  memset(&context_info, 0, sizeof(context_info));
-  context_info.port = port;
-  context_info.protocols = protocols;
-  context_info.gid = (gid_t)-1;
-  context_info.uid = (uid_t)-1;
-  // create lws context representing this server
-  context = lws_create_context(&context_info);
 
-  if (context == NULL) {
+  lws_context_creation_info context_info{
+      .protocols = protocols,
+      .port = port,
+      .gid = static_cast<gid_t>(-1),
+      .uid = static_cast<uid_t>(-1),
+  };
+
+  // create lws context representing this server
+  lws_context *context = lws_create_context(&context_info);
+
+  if (context == nullptr) {
     fprintf(stderr, "lws init failed\n");
     return -1;
   }
@@ -297,7 +291,7 @@ int run_server(void) {
   lws_context_destroy(context);
 
   ultraleap_thread_running = false;
-  pthread_join(ultraleap_thread, NULL);
+  pthread_join(ultraleap_thread, nullptr);
   pthread_mutex_destroy(&ultraleap_lock);
 
   LeapCloseConnection(connectionHandle);

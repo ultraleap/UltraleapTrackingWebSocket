@@ -23,13 +23,13 @@
 
 namespace {
 // A background thread for our server loop
-void* server_thread(void* arg) {
-  run_server();
-  return NULL;
+void *server_thread(void * /*arg*/) {
+  start_server();
+  return nullptr;
 }
 }  // namespace
 
-int main(int argc, const char* argv[]) {
+int main(int /*argc*/, const char * /*argv*/[]) {
   // Redirect stdout and stderr to the log file (as the old launcher script did)
   const char* home = getenv("HOME");
   if (home) {
@@ -38,13 +38,13 @@ int main(int argc, const char* argv[]) {
     freopen(log_path, "w", stdout);
     freopen(log_path, "w", stderr);
     // Disable buffering for immediate logging
-    setbuf(stdout, NULL);
-    setbuf(stderr, NULL);
+    setbuf(stdout, nullptr);
+    setbuf(stderr, nullptr);
   }
 
   // Start the server in a background thread
   pthread_t thread_id;
-  pthread_create(&thread_id, NULL, server_thread, NULL);
+  pthread_create(&thread_id, nullptr, server_thread, nullptr);
 
   // Initialize the Cocoa application
   [NSApplication sharedApplication];
@@ -68,7 +68,7 @@ int main(int argc, const char* argv[]) {
   [NSApp run];
 
   stop_server();
-  pthread_join(thread_id, NULL);
+  pthread_join(thread_id, nullptr);
 
   return 0;
 }
@@ -82,6 +82,6 @@ int main(void) {
   signal(SIGTERM, handle_signal);
   signal(SIGINT, handle_signal);
 
-  return run_server();
+  return start_server();
 }
 #endif

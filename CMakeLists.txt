@@ -3,6 +3,7 @@ project("LeapWS" VERSION 0.1.0 DESCRIPTION "Transmit hand data through a WebSock
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_compile_options(-Wall -Wextra -Wunused)
 
 # Enforce out-of-source build
 if (CMAKE_BINARY_DIR STREQUAL CMAKE_SOURCE_DIR)
@@ -14,7 +15,6 @@ endif ()
 include(ExternalProject)
 
 set(LWS_CUSTOM_ROOT "${CMAKE_CURRENT_BINARY_DIR}/libwebsockets/install")
-include_directories("${LWS_CUSTOM_ROOT}/include")
 
 ExternalProject_Add(
     ext_libwebsockets
@@ -29,30 +29,42 @@ ExternalProject_Add(
     INSTALL_COMMAND ${CMAKE_COMMAND} --install <BINARY_DIR> --config Release
 )
 
-# Since the library doesn't exist during CMake configuration, we set the path manually
-# We expect libwebsockets to output a dynamic library (.dylib) to match previous behavior
+# Define LWS as an imported target
 set(LIBWEBSOCKETS_LIB "${LWS_CUSTOM_ROOT}/lib/libwebsockets.dylib")
+# Pre-create the include directory so CMake's IMPORTED target check doesn't fail during configuration
+file(MAKE_DIRECTORY "${LWS_CUSTOM_ROOT}/include")
+add_library(LWS::websockets SHARED IMPORTED)
+set_target_properties(LWS::websockets PROPERTIES
+    IMPORTED_LOCATION "${LIBWEBSOCKETS_LIB}"
+    INTERFACE_INCLUDE_DIRECTORIES "${LWS_CUSTOM_ROOT}/include"
+)
 
 # --- 2. Find Leap SDK (macOS only) ---
 set(ULTRALEAP_ROOT "/Applications/Ultraleap Hand Tracking.app/Contents/LeapSDK")
-include_directories("${ULTRALEAP_ROOT}/include")
 find_library(LEAPC_LIB NAMES libLeapC.dylib LeapC PATHS "${ULTRALEAP_ROOT}/lib" NO_DEFAULT_PATH)
 if (NOT LEAPC_LIB)
     message(FATAL_ERROR "libLeapC.dylib not found.")
 endif ()
+
+# Define Leap SDK as an imported target
+add_library(Ultraleap::LeapC SHARED IMPORTED)
+set_target_properties(Ultraleap::LeapC PROPERTIES
+    IMPORTED_LOCATION "${LEAPC_LIB}"
+    INTERFACE_INCLUDE_DIRECTORIES "${ULTRALEAP_ROOT}/include"
+)
 
 # --- 3. Threads ---
 find_package(Threads REQUIRED)
 
 # --- 4. Build libUtils ---
 add_library(libUtils OBJECT utils.cpp)
-target_link_libraries(libUtils PUBLIC "${LEAPC_LIB}")
+target_link_libraries(libUtils PUBLIC Ultraleap::LeapC)
 target_include_directories(libUtils PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 # --- 5. Build Executable ---
 add_executable(Ultraleap-Tracking-Websocket MACOSX_BUNDLE main.mm server.cpp assets/icon.icns)
 add_dependencies(Ultraleap-Tracking-Websocket ext_libwebsockets)
-target_link_libraries(Ultraleap-Tracking-Websocket PUBLIC libUtils Threads::Threads "${LIBWEBSOCKETS_LIB}" "${LEAPC_LIB}")
+target_link_libraries(Ultraleap-Tracking-Websocket PUBLIC libUtils Threads::Threads LWS::websockets Ultraleap::LeapC)
 
 set_source_files_properties(assets/icon.icns PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")
 
