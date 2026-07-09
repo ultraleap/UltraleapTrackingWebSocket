@@ -30,8 +30,7 @@ The prebuilt `.dmg` was built using:
 
 4. Build Ultraleap Tracking WebSocket using CMake. The required `libwebsockets` dependency will be built automatically from a submodule.
 
-5. The build process will automatically output a macOS `.app` bundle in your build directory, and package it into a distributable `.dmg` disk image. 
-   - _Note: You can skip the DMG creation by passing `-DBUILD_DMG=OFF` during the CMake configuration step._
+5. The build process will automatically output a macOS `.app` bundle in your build directory. If doing a release build, you can append `-DBUILD_DMG=ON` to the CMake configuration step to automatically package it into a distributable `.dmg` disk image.
 
 ## Usage
 
@@ -84,14 +83,20 @@ A simple Python test script is included to quickly verify that the server is bro
    git clone --recurse-submodules https://github.com/JaneTingley/UltraleapTrackingWebSocket.git
    ```
 
-4. Build Ultraleap Tracking WebSocket. In a terminal, navigate to the directory where you cloned this repository and run the following commands. `libwebsockets` will be built automatically as part of the process.
+4. Build Ultraleap Tracking WebSocket. `libwebsockets` will be built automatically as part of the process. In a terminal, navigate to the directory where you cloned this repository and run the commands for either a **Development Build** or **Release Build**:
 
+   **Development Build (Fast, native architecture, no DMG):**
    ```sh
-   cmake -B build -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
+   cmake -B build
    cmake --build build
    ```
-   
-   - _Note: The `-DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"` flag ensures that the project is compiled as a Universal macOS Binary, meaning the single output app will run natively on both Intel and Apple Silicon Macs._
+   _This produces a `.app` bundle optimized for your current machine architecture._
 
-5. The build process will automatically generate a macOS `.app` bundle (`Ultraleap Tracking Websocket.app`) within your `build` directory, and automatically package it into a `.dmg` (`UltraleapTrackingWebSocket.dmg`) for distribution!
-   - _Note: If you are building frequently and want to save time by skipping the DMG packaging step, append `-DBUILD_DMG=OFF` to the `cmake -B build` command in step 4._
+   **Release Build (Universal binary, builds a DMG for distribution):**
+   ```sh
+   cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DBUILD_DMG=ON
+   cmake --build build --config Release
+   ```
+   _The `-DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"` flag ensures that the project is compiled as a Universal macOS Binary running natively on both Intel and Apple Silicon Macs. The `-DBUILD_DMG=ON` flag tells the build system to automatically package the `.app` into a distributable `.dmg` (`UltraleapTrackingWebSocket.dmg`)._
+
+5. Your built macOS `.app` bundle (`Ultraleap Tracking Websocket.app`) and (if requested) `.dmg` will be available inside your `build` directory.

@@ -107,7 +107,7 @@ set_target_properties(Ultraleap-Tracking-Websocket PROPERTIES
     BUILD_WITH_INSTALL_RPATH TRUE
 )
 
-option(BUILD_DMG "Build macOS DMG package" ON)
+option(BUILD_DMG "Build macOS DMG package" OFF)
 
 # 6a: Bundle libLeapC (only if using real leap)
 if(BUILD_WITH_LEAP)
