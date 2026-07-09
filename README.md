@@ -2,7 +2,7 @@
 
 # Ultraleap Tracking WebSocket
 
-This modified fork of Ultraleap Tracking WebSocket restores communication between [LeapJS](https://github.com/leapmotion/leapjs)-based projects and Leap Motion Controllers on **macOS** following the removal of WebSocket support from Ultraleap's official software. The end result is a binary wrapped as a macOS `.app` for easy deployment.
+This is a full rewrite of Ultraleap Tracking WebSocket, which restores communication between [LeapJS](https://github.com/leapmotion/leapjs)-based projects and Leap Motion Controllers on **macOS** following the removal of WebSocket support from Ultraleap's official software. The end result is a binary wrapped as a macOS `.app` for easy deployment.
 
 To use the prebuilt version, simply download the `.dmg` from this repository's [Releases](https://github.com/JaneTingley/UltraleapTrackingWebSocket/releases), or read on to build from source.
 
@@ -12,7 +12,7 @@ Note that **LeapJS also requires patching** to restore working WebSocket connect
 
 The prebuilt `.dmg` was built using:
 
-- CMake 4.3.3
+- CMake 4
 - Ultraleap Hyperion v6.2.0
 - libwebsockets v4.5.8
 
@@ -28,10 +28,36 @@ The prebuilt `.dmg` was built using:
    git clone --recurse-submodules https://github.com/JaneTingley/UltraleapTrackingWebSocket.git
    ```
 
-4. Build Ultraleap Tracking WebSocket using CMake. The required `libwebsockets` dependency will be built automatically behind the scenes.
+4. Build Ultraleap Tracking WebSocket using CMake. The required `libwebsockets` dependency will be built automatically from a submodule.
 
 5. The build process will automatically output a macOS `.app` bundle in your build directory, and package it into a distributable `.dmg` disk image. 
    - _Note: You can skip the DMG creation by passing `-DBUILD_DMG=OFF` during the CMake configuration step._
+
+## Usage
+
+You can run the application directly from the terminal or simply double-click the `.app` bundle.
+
+### Command-Line Arguments
+
+- `--simulate` or `-s`: Run the server using a simulated tracking provider instead of hardware polling. This will stream a virtual hand moving in a circle, making it possible to test client integrations without requiring a physical Leap Motion device or SDK runtime.
+
+```sh
+./build/Ultraleap-Tracking-Websocket.app/Contents/MacOS/Ultraleap-Tracking-Websocket --simulate
+```
+
+### Testing the Server
+
+A simple Python test script is included to quickly verify that the server is broadcasting tracking frames.
+
+1. Ensure you have [uv](https://github.com/astral-sh/uv) installed (e.g., via Homebrew with `brew install uv`).
+2. Start the WebSocket server (in a separate terminal or in the background). You can test without hardware using the `--simulate` flag:
+   ```sh
+   ./build/Ultraleap-Tracking-Websocket.app/Contents/MacOS/Ultraleap-Tracking-Websocket --simulate &
+   ```
+3. Run the test script using `uv`, which will automatically fetch the required `websockets` dependency in an isolated, ephemeral environment and execute the script instantly:
+   ```sh
+   uv run --with websockets test_ws.py
+   ```
 
 ## Build (Detail)
 
@@ -61,9 +87,11 @@ The prebuilt `.dmg` was built using:
 4. Build Ultraleap Tracking WebSocket. In a terminal, navigate to the directory where you cloned this repository and run the following commands. `libwebsockets` will be built automatically as part of the process.
 
    ```sh
-   cmake -B build
+   cmake -B build -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
    cmake --build build
    ```
+   
+   - _Note: The `-DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"` flag ensures that the project is compiled as a Universal macOS Binary, meaning the single output app will run natively on both Intel and Apple Silicon Macs._
 
 5. The build process will automatically generate a macOS `.app` bundle (`Ultraleap Tracking Websocket.app`) within your `build` directory, and automatically package it into a `.dmg` (`UltraleapTrackingWebSocket.dmg`) for distribution!
    - _Note: If you are building frequently and want to save time by skipping the DMG packaging step, append `-DBUILD_DMG=OFF` to the `cmake -B build` command in step 4._

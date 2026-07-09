@@ -26,7 +26,6 @@ int leapHandToPointablesJSON(char *buf, LEAP_HAND hand);
 int leapHandsToPointablesJSON(char *buf, LEAP_HAND *hands, int count);
 int leapFingerToPointableJSON(char *buf, LEAP_DIGIT finger, uint32_t handId, int type);
 
-std::array<float, 9> quaternionToMatrix(const std::array<float, 4> &quaternion);
 std::array<float, 9> getBoneBasis(LEAP_VECTOR prevJoint, LEAP_QUATERNION rotation);
 std::array<float, 3> getFingerDirection(LEAP_BONE tip, LEAP_BONE base);
 float getLeapQuaternionMagnitudeSquared(LEAP_QUATERNION quaternion);
@@ -249,9 +248,15 @@ std::array<float, 3> getFingerDirection(LEAP_BONE tip, LEAP_BONE base) {
   };
 
   float magnitude = getMagnitude(direction);
-  direction[0] /= magnitude;
-  direction[1] /= magnitude;
-  direction[2] /= magnitude;
+  if (magnitude > 0.0001f) {
+    direction[0] /= magnitude;
+    direction[1] /= magnitude;
+    direction[2] /= magnitude;
+  } else {
+    direction[0] = 0.0f;
+    direction[1] = 0.0f;
+    direction[2] = -1.0f; // Default forward vector
+  }
 
   return direction;
 }

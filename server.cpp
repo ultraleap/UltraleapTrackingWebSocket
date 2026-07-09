@@ -1,6 +1,7 @@
 #include "server.h"
 
 #include <LeapC.h>
+#include <inttypes.h>
 #include <libwebsockets.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -8,19 +9,28 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "utils.h"
+#include "tracking_provider.h"
+
+//--------------------| SERVER STATE
+
 namespace {
 
 volatile int keep_running = 1;
 
 //--------------------| HAND TRACKING
-LEAP_CONNECTION connectionHandle = nullptr;
+
+std::unique_ptr<TrackingProvider> tracking_provider;
+
 LEAP_TRACKING_EVENT frame = {};
 LEAP_TRACKING_EVENT *currentFrame = &frame;
 std::vector<LEAP_HAND> hands;
 
-pthread_t ultraleap_thread;
 pthread_mutex_t ultraleap_lock;
-volatile bool ultraleap_thread_running = false;
 
 uint64_t previousEventID = 0;
 
@@ -53,45 +63,6 @@ void handleTrackingEvent(const LEAP_TRACKING_EVENT *event) {
   }
 
   pthread_mutex_unlock(&ultraleap_lock);
-}
-
-void *serviceMessageLoop(void * /*vargp*/) {
-  ultraleap_thread_running = true;
-  while (ultraleap_thread_running) {
-    LEAP_CONNECTION_MESSAGE msg;
-    eLeapRS result = LeapPollConnection(connectionHandle, 1000, &msg);
-
-    if (result != eLeapRS_Success && result != eLeapRS_Timeout) {
-      printf("%s\n", leapResultToString(result));
-    }
-
-    if (!ultraleap_thread_running) {
-      break;
-    }
-
-    switch (msg.type) {
-      case eLeapEventType_Connection:
-        printf("Connected.\n");
-        break;
-      case eLeapEventType_Tracking:
-        handleTrackingEvent(msg.tracking_event);
-        break;
-      default:
-        break;
-    }
-  }
-
-  return nullptr;
-}
-
-void *allocate(uint32_t size, eLeapAllocatorType /*typeHint*/, void * /*state*/) {
-  void *ptr = malloc(size);
-  return ptr;
-}
-
-void deallocate(void *ptr, void * /*state*/) {
-  if (!ptr) return;
-  free(ptr);
 }
 
 //--------------------| WEBSOCKETS CALLBACKS
@@ -145,12 +116,12 @@ int callback_websocket(struct lws *wsi, enum lws_callback_reasons reason,
       } else if (answer == "{\"background\":false}") {
         *((int *)user) = clearBit(*((int *)user), BACKGROUND);
       } else if (answer == "{\"optimizeHMD\":true}") {
-        LeapSetTrackingMode(connectionHandle, eLeapTrackingMode_HMD);
+        tracking_provider->setTrackingMode(eLeapTrackingMode_HMD);
       } else if (answer == "{\"optimizeScreentop\":true}") {
-        LeapSetTrackingMode(connectionHandle, eLeapTrackingMode_ScreenTop);
+        tracking_provider->setTrackingMode(eLeapTrackingMode_ScreenTop);
       } else if (answer == "{\"optimizeHMD\":false}" ||
                  answer == "{\"optimizeScreentop\":false}") {
-        LeapSetTrackingMode(connectionHandle, eLeapTrackingMode_Desktop);
+        tracking_provider->setTrackingMode(eLeapTrackingMode_Desktop);
       }
 
       break;
@@ -240,26 +211,20 @@ void stop_server() { keep_running = 0; }
 
 //--------------------| MAIN PROGRAM
 
-int start_server(void) {
-  eLeapRS result = LeapCreateConnection(nullptr, &connectionHandle);
-  if (result == eLeapRS_Success) {
-    result = LeapOpenConnection(connectionHandle);
-    if (result == eLeapRS_Success) {
-      {
-        LEAP_ALLOCATOR allocator = {allocate, deallocate, nullptr};
-        LeapSetAllocator(connectionHandle, &allocator);
-      }
+int start_server(bool use_simulation) {
+  pthread_mutex_init(&ultraleap_lock, nullptr);
 
-      // Create the message poll thread and the data mutex
-      pthread_mutex_init(&ultraleap_lock, nullptr);
-      pthread_create(&ultraleap_thread, nullptr, serviceMessageLoop, nullptr);
-    } else {
-      printf("LeapOpenConnection failed with: %s\n",
-             leapResultToString(result));
-    }
+  if (use_simulation) {
+    tracking_provider = createSimulatedLeapProvider();
   } else {
-    printf("LeapCreateConnection failed with: %s\n",
-           leapResultToString(result));
+    tracking_provider = createRealLeapProvider();
+  }
+  
+  tracking_provider->setTrackingCallback(handleTrackingEvent);
+  
+  if (!tracking_provider->start()) {
+    fprintf(stderr, "Failed to start tracking provider. Aborting.\n");
+    return -1;
   }
 
   // server url will be http://localhost:6437
@@ -290,12 +255,10 @@ int start_server(void) {
   printf("Shutting down...\n");
   lws_context_destroy(context);
 
-  ultraleap_thread_running = false;
-  pthread_join(ultraleap_thread, nullptr);
-  pthread_mutex_destroy(&ultraleap_lock);
+  tracking_provider->stop();
+  tracking_provider.reset();
 
-  LeapCloseConnection(connectionHandle);
-  LeapDestroyConnection(connectionHandle);
+  pthread_mutex_destroy(&ultraleap_lock);
 
   return 0;
 }

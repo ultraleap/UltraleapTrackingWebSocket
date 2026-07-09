@@ -4,6 +4,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string>
 
 #ifdef __APPLE__
 #import <Cocoa/Cocoa.h>
@@ -22,24 +23,40 @@
 @end
 
 namespace {
+bool use_simulation = false;
+
 // A background thread for our server loop
 void *server_thread(void * /*arg*/) {
-  start_server();
+  int result = start_server(use_simulation);
+  if (result != 0) {
+    // If the server fails to start (e.g. leap connection fails), forcefully abort
+    exit(1);
+  }
   return nullptr;
 }
 }  // namespace
 
-int main(int /*argc*/, const char * /*argv*/[]) {
-  // Redirect stdout and stderr to the log file (as the old launcher script did)
-  const char* home = getenv("HOME");
-  if (home) {
-    char log_path[1024];
-    snprintf(log_path, sizeof(log_path), "%s/Library/Logs/UltraleapTrackingWebSocket.log", home);
-    freopen(log_path, "w", stdout);
-    freopen(log_path, "w", stderr);
-    // Disable buffering for immediate logging
-    setbuf(stdout, nullptr);
-    setbuf(stderr, nullptr);
+#include <unistd.h>
+
+int main(int argc, const char *argv[]) {
+  for (int i = 1; i < argc; ++i) {
+    if (std::string(argv[i]) == "--simulate" || std::string(argv[i]) == "-s") {
+      use_simulation = true;
+    }
+  }
+
+  // Redirect stdout and stderr to the log file ONLY if launched as a GUI app (no terminal)
+  if (!isatty(STDOUT_FILENO)) {
+    const char* home = getenv("HOME");
+    if (home) {
+      char log_path[1024];
+      snprintf(log_path, sizeof(log_path), "%s/Library/Logs/UltraleapTrackingWebSocket.log", home);
+      freopen(log_path, "w", stdout);
+      freopen(log_path, "w", stderr);
+      // Disable buffering for immediate logging
+      setbuf(stdout, nullptr);
+      setbuf(stderr, nullptr);
+    }
   }
 
   // Start the server in a background thread
@@ -77,11 +94,18 @@ namespace {
 void handle_signal(int sig) { stop_server(); }
 }  // namespace
 
-int main(void) {
+int main(int argc, const char *argv[]) {
+  bool use_simulation = false;
+  for (int i = 1; i < argc; ++i) {
+    if (std::string(argv[i]) == "--simulate" || std::string(argv[i]) == "-s") {
+      use_simulation = true;
+    }
+  }
+
   // Handle signals for graceful shutdown
   signal(SIGTERM, handle_signal);
   signal(SIGINT, handle_signal);
 
-  return start_server();
+  return start_server(use_simulation);
 }
 #endif
